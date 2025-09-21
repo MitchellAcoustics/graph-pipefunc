@@ -1,120 +1,102 @@
 """Decorators for graph operations."""
 
-from functools import wraps
-from typing import Any, TypeVar
+from __future__ import annotations
+
+from typing import Any
 from collections.abc import Callable
-from pipefunc.map import MapSpec
+from pipefunc import PipeFunc
 
 
-from graph_pipefunc._core import GraphPipeFunc
-
-from pipefunc._pipeline._types import OUTPUT_TYPE
-
-T = TypeVar("T", bound=Callable[..., Any])
-
-
-def graph_operation(
-    output_name: OUTPUT_TYPE, **kwargs
-) -> Callable[[Callable[..., Any]], GraphPipeFunc]:
+def graph_operation(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
     """Decorator for graph-level operations.
 
+    Creates a standard PipeFunc that operates on the entire graph.
+
     Parameters
     ----------
     output_name
-        The identifier for the output of the wrapped function.
-        Provide a tuple of strings for multiple outputs.
-    **kwargs
-        Additional keyword arguments passed to the base :class:`pipefunc.PipeFunc`.
+        Name for the function output
+
+    Returns
+    -------
+    Decorated function that can be used in a GraphPipeline
+
+    Examples
+    --------
+    >>> @graph_operation(output_name="density")
+    ... def compute_density(graph: nx.Graph) -> float:
+    ...     return nx.density(graph)
     """
-
-    def decorator(f: Callable[..., Any]) -> GraphPipeFunc:
-        return GraphPipeFunc(
-            f,
-            output_name,
-            level="graph",
-            **kwargs,
-        )
-
+    def decorator(func: Callable[..., Any]) -> PipeFunc:
+        return PipeFunc(func, output_name)
     return decorator
 
 
-def node_operation(
-    output_name: OUTPUT_TYPE, mapspec: str | MapSpec | None = None, **kwargs
-) -> Callable[[Callable[..., Any]], GraphPipeFunc]:
+def node_operation(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
     """Decorator for node-level operations.
 
-    Automatically sets up parallel processing across nodes.
+    Creates a standard PipeFunc that processes all nodes and returns a list of results.
+    The user function should operate on a single (node_id, attrs) pair.
 
     Parameters
     ----------
     output_name
-        The identifier for the output of the wrapped function.
-        Provide a tuple of strings for multiple outputs.
-    mapspec
-        This is a specification for mapping that dictates how input values
-        should be merged together. If ``None``, the default behavior is that the input directly
-        maps to the output. See :class:`pipefunc.map.MapSpec` for details.
-    **kwargs
-        Additional keyword arguments passed to the base :class:`pipefunc.PipeFunc`.
+        Name for the function output
+
+    Returns
+    -------
+    Decorated function that can be used in a GraphPipeline
+
+    Examples
+    --------
+    >>> @node_operation(output_name="centralities")
+    ... def compute_centrality(node_id, node_attrs) -> float:
+    ...     return node_attrs.get("importance", 1.0)
     """
+    def decorator(func: Callable[..., Any]) -> PipeFunc:
+        def node_processor(nodes: list[tuple[Any, dict]]) -> list[Any]:
+            """Process all nodes using the user function."""
+            return [func(node_id, attrs) for node_id, attrs in nodes]
 
-    if mapspec is None:
-        mapspec = f"nodes[i] -> {output_name}[i]"
+        # Preserve original function metadata
+        node_processor.__name__ = func.__name__
+        node_processor.__doc__ = func.__doc__
+        node_processor.__annotations__ = {"nodes": list[tuple[Any, dict]]}
 
-    def decorator(f: Callable[..., Any]) -> GraphPipeFunc:
-        @wraps(f)
-        def wrapper(nodes: list[tuple[Any, dict]]) -> Any:
-            # When mapped, receives single (node_id, attrs) tuple:
-            node_id, attrs = nodes
-            return f(node_id, attrs)
-
-        return GraphPipeFunc(
-            wrapper,
-            output_name,
-            level="node",
-            mapspec=mapspec,
-            **kwargs,
-        )
-
+        return PipeFunc(node_processor, output_name)
     return decorator
 
 
-def edge_operation(
-    output_name: OUTPUT_TYPE, mapspec: str | MapSpec | None = None, **kwargs
-) -> Callable[[Callable[..., Any]], GraphPipeFunc]:
+def edge_operation(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
     """Decorator for edge-level operations.
 
-    Automatically sets up parallel processing across edges.
+    Creates a standard PipeFunc that processes all edges and returns a list of results.
+    The user function should operate on a single (u, v, attrs) tuple.
 
     Parameters
     ----------
     output_name
-        The identifier for the output of the wrapped function.
-        Provide a tuple of strings for multiple outputs.
-    mapspec
-        This is a specification for mapping that dictates how input values
-        should be merged together. If ``None``, the default behavior is that the input directly
-        maps to the output. See :class:`pipefunc.map.MapSpec` for details.
-    **kwargs
-        Additional keyword arguments passed to the base :class:`pipefunc.PipeFunc`.
+        Name for the function output
+
+    Returns
+    -------
+    Decorated function that can be used in a GraphPipeline
+
+    Examples
+    --------
+    >>> @edge_operation(output_name="weights")
+    ... def normalize_weight(u, v, edge_attrs) -> float:
+    ...     return edge_attrs.get("weight", 1.0) / 100.0
     """
+    def decorator(func: Callable[..., Any]) -> PipeFunc:
+        def edge_processor(edges: list[tuple[Any, Any, dict]]) -> list[Any]:
+            """Process all edges using the user function."""
+            return [func(u, v, attrs) for u, v, attrs in edges]
 
-    if mapspec is None:
-        mapspec = f"edges[d, e] -> {output_name}[i, j]"
+        # Preserve original function metadata
+        edge_processor.__name__ = func.__name__
+        edge_processor.__doc__ = func.__doc__
+        edge_processor.__annotations__ = {"edges": list[tuple[Any, Any, dict]]}
 
-    def decorator(f: Callable[..., Any]) -> GraphPipeFunc:
-        @wraps(f)
-        def wrapper(edges: list[tuple[Any, Any, dict]]) -> Any:
-            # When mapped, receives single (uv, v, attrs) tuple:
-            uv, v, attrs = edges
-            return f(uv, v, attrs)
-
-        return GraphPipeFunc(
-            wrapper,
-            output_name,
-            level="edge",
-            mapspec=mapspec,
-            **kwargs,
-        )
-
+        return PipeFunc(edge_processor, output_name)
     return decorator
