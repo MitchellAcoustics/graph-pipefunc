@@ -1,0 +1,20 @@
+# Changes here will be overwritten by Copier.
+_commit: 1.9.0
+_src_path: gh:pawamoy/copier-uv
+author_email: mitchellacoustics15@gmail.com
+author_fullname: Andrew Mitchell
+author_username: MitchellAcoustics
+copyright_date: '2025'
+copyright_holder: Andrew Mitchell
+copyright_holder_email: mitchellacoustics15@gmail.com
+copyright_license: MIT
+insiders: false
+project_description: NetworkX graph integration for pipefunc pipelines
+project_name: graph-pipefunc
+python_package_command_line_name: graph-pipefunc
+python_package_distribution_name: graph-pipefunc
+python_package_import_name: graph_pipefunc
+repository_name: graph-pipefunc
+repository_namespace: MitchellAcoustics
+repository_provider: github.com
+
