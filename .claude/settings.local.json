@@ -2,7 +2,11 @@
   "permissions": {
     "allow": [
       "WebFetch(domain:pipefunc.readthedocs.io)",
-      "Bash(uv run:*)"
+      "Bash(uv run:*)",
+      "WebFetch(domain:github.com)",
+      "WebSearch",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:api.github.com)"
     ],
     "deny": [],
     "ask": []

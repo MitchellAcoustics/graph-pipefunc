@@ -30,6 +30,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "loguru>=0.7.3",
     "networkx>=3.2.1",
     "numpy>=2.0.2",
     "pipefunc[plotting]>=0.12.0",
