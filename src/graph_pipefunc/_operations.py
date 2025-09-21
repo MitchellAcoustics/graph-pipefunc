@@ -38,7 +38,7 @@ def graphfunc(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
     return decorator
 
 
-def nodefunc(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
+def nodefunc(output_name: str, vectorized: bool = False) -> Callable[[Callable[..., Any]], PipeFunc]:
     """Decorator for node-level operations.
 
     Creates a standard PipeFunc that processes all nodes with automatic context injection.
@@ -64,51 +64,184 @@ def nodefunc(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
         def enhanced_node_processor(
             nodes: list[tuple[Any, dict]], **kwargs
         ) -> list[Any]:
-            """Process nodes with automatic context injection."""
-            results = []
+            """Process nodes with simplified attribute-based signatures."""
             func_sig = inspect.signature(func)
 
-            # Get available context data from kwargs
-            neighbors = kwargs.get("neighbors", {})
-            degree = kwargs.get("degree", {})
-            in_degree = kwargs.get("in_degree", {})
-            out_degree = kwargs.get("out_degree", {})
+            # PANDAS VECTORIZATION SUPPORT
+            if vectorized:
+                return _process_nodes_vectorized(nodes, func, func_sig, kwargs)
+            else:
+                return _process_nodes_individual(nodes, func, func_sig, kwargs)
+
+        def _process_nodes_vectorized(nodes, func, func_sig, kwargs):
+            """Process nodes using pandas DataFrame for vectorization."""
+            import pandas as pd
+
+            # GRAPH TRANSFORMATION SUPPORT: Check if function wants a specific graph
+            # Look for any parameter that might be a graph (could be 'graph', 'failed_graph', etc.)
+            target_graph = None
+            for param_name in func_sig.parameters:
+                if param_name in kwargs:
+                    potential_graph = kwargs[param_name]
+                    # Check if this looks like a NetworkX graph
+                    if hasattr(potential_graph, 'nodes') and hasattr(potential_graph, 'edges'):
+                        target_graph = potential_graph
+                        break
+
+            if target_graph is not None:
+                # Extract nodes from the specified graph instead of using provided nodes
+                nodes = list(target_graph.nodes(data=True))
+
+                # Also update graph context to match the target graph
+                graph_context = {
+                    "neighbors": {node: list(target_graph.neighbors(node)) for node in target_graph.nodes()},
+                    "degree": dict(target_graph.degree()),
+                    "in_degree": dict(target_graph.in_degree()) if target_graph.is_directed() else dict(target_graph.degree()),
+                    "out_degree": dict(target_graph.out_degree()) if target_graph.is_directed() else dict(target_graph.degree()),
+                }
+            else:
+                # Use original graph context (from kwargs or default)
+                graph_context = {
+                    "neighbors": kwargs.get("neighbors", {}),
+                    "degree": kwargs.get("degree", {}),
+                    "in_degree": kwargs.get("in_degree", {}),
+                    "out_degree": kwargs.get("out_degree", {}),
+                }
+
+            # Convert nodes to DataFrame
+            node_data = []
+            for node_id, attrs in nodes:
+                row = {"node_id": node_id, **attrs}
+
+                # Add graph context
+                if node_id in graph_context["neighbors"]:
+                    row["neighbors"] = graph_context["neighbors"][node_id]
+                if node_id in graph_context["degree"]:
+                    row["degree"] = graph_context["degree"][node_id]
+                    row["in_degree"] = graph_context["in_degree"][node_id]
+                    row["out_degree"] = graph_context["out_degree"][node_id]
+
+                # Add cross-level dependencies
+                for param_name, value in kwargs.items():
+                    if param_name not in row and param_name not in {'nodes'}:
+                        if isinstance(value, dict) and node_id in value:
+                            row[param_name] = value[node_id]
+                        elif not isinstance(value, (dict, list)) and not hasattr(value, 'nodes'):
+                            row[param_name] = value
+
+                node_data.append(row)
+
+            node_df = pd.DataFrame(node_data)
+
+            # Call function with DataFrame and any additional parameters
+            # Filter kwargs to only include parameters the function expects
+            func_kwargs = {}
+            for param_name in func_sig.parameters:
+                if param_name != "node_df" and param_name in kwargs:
+                    func_kwargs[param_name] = kwargs[param_name]
+
+            result = func(node_df, **func_kwargs)
+
+            # Ensure result is a list
+            if hasattr(result, 'tolist'):
+                return result.tolist()
+            elif isinstance(result, list):
+                return result
+            else:
+                return [result] * len(nodes)
+
+        def _process_nodes_individual(nodes, func, func_sig, kwargs):
+            """Process nodes individually (original logic)."""
+            results = []
+
+            # GRAPH TRANSFORMATION SUPPORT: Check if function wants a specific graph
+            # Look for any parameter that might be a graph (could be 'graph', 'failed_graph', etc.)
+            target_graph = None
+            for param_name in func_sig.parameters:
+                if param_name in kwargs:
+                    potential_graph = kwargs[param_name]
+                    # Check if this looks like a NetworkX graph
+                    if hasattr(potential_graph, 'nodes') and hasattr(potential_graph, 'edges'):
+                        target_graph = potential_graph
+                        break
+
+            if target_graph is not None:
+                # Extract nodes from the specified graph instead of using provided nodes
+                nodes = list(target_graph.nodes(data=True))
+
+                # Also update graph context to match the target graph
+                graph_context = {
+                    "neighbors": {node: list(target_graph.neighbors(node)) for node in target_graph.nodes()},
+                    "degree": dict(target_graph.degree()),
+                    "in_degree": dict(target_graph.in_degree()) if target_graph.is_directed() else dict(target_graph.degree()),
+                    "out_degree": dict(target_graph.out_degree()) if target_graph.is_directed() else dict(target_graph.degree()),
+                }
+            else:
+                # Use original graph context (from kwargs or default)
+                graph_context = {
+                    "neighbors": kwargs.get("neighbors", {}),
+                    "degree": kwargs.get("degree", {}),
+                    "in_degree": kwargs.get("in_degree", {}),
+                    "out_degree": kwargs.get("out_degree", {}),
+                }
 
             for node_index, (node_id, attrs) in enumerate(nodes):
-                # Prepare per-node context
-                node_context = {
-                    "node_id": node_id,
-                    "attrs": attrs,
-                }
+                # Start with empty context for this node
+                node_context = {}
 
-                # Auto-inject graph context if function signature requests it
-                if "neighbors" in func_sig.parameters:
-                    node_context["neighbors"] = neighbors.get(node_id, [])
-                if "degree" in func_sig.parameters:
-                    node_context["degree"] = degree.get(node_id, 0)
-                if "in_degree" in func_sig.parameters:
-                    node_context["in_degree"] = in_degree.get(node_id, 0)
-                if "out_degree" in func_sig.parameters:
-                    node_context["out_degree"] = out_degree.get(node_id, 0)
+                # BACKWARD COMPATIBILITY: Detect old vs new API style
+                # Old style: has "node_id" parameter → use (node_id, [attrs], neighbors, ...) style
+                # New style: no "node_id" parameter → use direct attribute names (wtp_value, is_failed, ...)
+                using_old_style = "node_id" in func_sig.parameters
 
-                # Add any cross-level dependencies from kwargs
+                # CORE ENHANCEMENT: Extract parameters based on API style
                 for param_name in func_sig.parameters:
-                    if param_name in kwargs and param_name not in node_context:
-                        # Handle both single values and node-indexed values
-                        value = kwargs[param_name]
-                        if isinstance(value, dict) and node_id in value:
-                            node_context[param_name] = value[node_id]
-                        elif isinstance(value, list) and len(value) == len(nodes):
-                            # This is a node operation result - use the result for this node's index
-                            node_context[param_name] = value[node_index]
-                        elif not isinstance(value, (dict, list)):
-                            node_context[param_name] = value
+                    value = None
 
-                # Call function with automatically resolved parameters
-                filtered_context = {
-                    k: v for k, v in node_context.items() if k in func_sig.parameters
-                }
-                result = func(**filtered_context)
+                    if using_old_style:
+                        # OLD API STYLE: (node_id, attrs, neighbors, density, ...)
+                        if param_name == "node_id":
+                            value = node_id
+                        elif param_name == "attrs":
+                            value = attrs
+                        elif param_name in graph_context:
+                            # Graph context (neighbors, degree, etc.)
+                            context_dict = graph_context[param_name]
+                            value = context_dict.get(node_id, [] if param_name == "neighbors" else 0)
+                        elif param_name in kwargs:
+                            # Cross-level dependencies
+                            kwarg_value = kwargs[param_name]
+                            if isinstance(kwarg_value, dict) and node_id in kwarg_value:
+                                value = kwarg_value[node_id]
+                            elif isinstance(kwarg_value, list) and len(kwarg_value) == len(nodes):
+                                value = kwarg_value[node_index]
+                            elif not isinstance(kwarg_value, (dict, list)):
+                                value = kwarg_value
+                    else:
+                        # NEW API STYLE: (wtp_value, is_failed, density, neighbors, ...)
+                        # 1. Try node attributes first (the main enhancement!)
+                        if param_name in attrs:
+                            value = attrs[param_name]
+                        # 2. Try graph context (neighbors, degree, etc.)
+                        elif param_name in graph_context:
+                            context_dict = graph_context[param_name]
+                            value = context_dict.get(node_id, [] if param_name == "neighbors" else 0)
+                        # 3. Try cross-level dependencies from kwargs
+                        elif param_name in kwargs:
+                            kwarg_value = kwargs[param_name]
+                            if isinstance(kwarg_value, dict) and node_id in kwarg_value:
+                                value = kwarg_value[node_id]
+                            elif isinstance(kwarg_value, list) and len(kwarg_value) == len(nodes):
+                                value = kwarg_value[node_index]
+                            elif not isinstance(kwarg_value, (dict, list)):
+                                value = kwarg_value
+
+                    # Store resolved parameter value
+                    if value is not None or param_name in func_sig.parameters:
+                        node_context[param_name] = value
+
+                # Call function with resolved parameters
+                result = func(**node_context)
                 results.append(result)
 
             return results
@@ -133,25 +266,55 @@ def nodefunc(output_name: str) -> Callable[[Callable[..., Any]], PipeFunc]:
             )
         ]
 
-        # Add all parameters from the user function signature to the enhanced processor
-        # Node-specific context will be handled internally, but we need to declare them
-        # so pipefunc passes them through
-        for param_name, param in user_sig.parameters.items():
-            if param_name not in {
-                "node_id",
-                "attrs",
-            }:  # These are synthetic, not from pipefunc
-                # Add parameter with default None to make it optional
-                enhanced_params.append(
-                    Parameter(
-                        param_name,
-                        Parameter.POSITIONAL_OR_KEYWORD,
-                        default=None,
-                        annotation=param.annotation
-                        if param.annotation != param.empty
-                        else Any,
+        if vectorized:
+            # VECTORIZED API: Include all parameters except the DataFrame parameter
+            # This ensures dependencies like failed_graph are properly detected
+            for param_name, param in user_sig.parameters.items():
+                # Skip the main DataFrame parameter but include all dependencies
+                if param_name not in {"node_df"}:
+                    enhanced_params.append(
+                        Parameter(
+                            param_name,
+                            Parameter.POSITIONAL_OR_KEYWORD,
+                            default=None,
+                            annotation=param.annotation
+                            if param.annotation != param.empty
+                            else Any,
+                        )
                     )
-                )
+        else:
+            # NON-VECTORIZED API: Handle individual node processing
+            # Detect if using old API style by checking for "node_id" parameter
+            using_old_api_style = "node_id" in user_sig.parameters
+
+            # For signature generation, we need to distinguish:
+            # 1. Old API style: Keep all parameters including neighbors, degree, etc.
+            # 2. New API style: Only keep cross-level dependencies, not node attributes
+
+            if using_old_api_style:
+                # OLD API: Keep all parameters except synthetic ones
+                internal_params = {"node_id", "attrs"}  # Only synthetic params are internal
+            else:
+                # NEW API: Graph context handled internally, only cross-level deps need signature
+                internal_params = {
+                    "node_id", "attrs",  # Synthetic parameters
+                    "neighbors", "degree", "in_degree", "out_degree",  # Graph context
+                    # Note: node attributes will be detected dynamically from node data
+                }
+
+            for param_name, param in user_sig.parameters.items():
+                if param_name not in internal_params:
+                    # Declare this parameter in signature so pipefunc passes it through
+                    enhanced_params.append(
+                        Parameter(
+                            param_name,
+                            Parameter.POSITIONAL_OR_KEYWORD,
+                            default=None,
+                            annotation=param.annotation
+                            if param.annotation != param.empty
+                            else Any,
+                        )
+                    )
 
         new_signature = Signature(enhanced_params)
         enhanced_node_processor.__signature__ = new_signature
