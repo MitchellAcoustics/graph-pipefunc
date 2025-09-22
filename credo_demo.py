@@ -6,7 +6,6 @@ Simplified pipefunc + networkx integration for infrastructure failure cost.
 
 # %%
 from typing import Any
-import numpy as np
 
 # from asyncio import graph  # Not needed
 from graph_pipefunc import GraphPipeline, graphfunc, nodefunc

@@ -16,7 +16,7 @@ def enrich_graph(graph):
     return enriched
 
 @nodefunc(output_name="analysis", vectorized=True)
-def pandas_analysis(node_df, enriched_graph):
+def pandas_analysis(node_df, enriched_graph, degree):
     """Complex pandas-powered analysis."""
     print(f"\\n🐼 Pandas Analysis: {len(node_df)} nodes")
     print(f"DataFrame columns: {list(node_df.columns)}")

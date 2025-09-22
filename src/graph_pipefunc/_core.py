@@ -93,20 +93,10 @@ class GraphPipeline:
             "edges": list(graph.edges(data=True)),
         }
 
-        # Rich context automatically available by parameter name
-        # Note: We avoid pre-computing values that might conflict with function outputs
-        context_data = {
-            "neighbors": {node: list(graph.neighbors(node)) for node in graph.nodes()},
-            "degree": dict(graph.degree()),
-            "in_degree": dict(graph.in_degree()) if graph.is_directed() else dict(graph.degree()),
-            "out_degree": dict(graph.out_degree()) if graph.is_directed() else dict(graph.degree()),
-            # Note: num_nodes and num_edges can conflict with function outputs, so we compute them on-demand
-        }
+        # Store minimal context - graph computation will be done on-demand
+        self._graph_context = {}
 
-        # Store context for parameter resolution
-        self._graph_context = context_data
-
-        return {**base_data, **context_data}
+        return base_data
 
     def run_graph(
         self,
@@ -160,6 +150,24 @@ class GraphPipeline:
             elif arg == "density" and "graph" in flat_scope_kwargs:
                 value = nx.density(flat_scope_kwargs["graph"])
                 self._graph_context[arg] = value  # Cache for future use
+            elif arg == "neighbors" and "graph" in flat_scope_kwargs:
+                # For node-level functions, provide per-node neighbors dict
+                graph = flat_scope_kwargs["graph"]
+                value = {node: list(graph.neighbors(node)) for node in graph.nodes()}
+                self._graph_context[arg] = value
+            elif arg == "degree" and "graph" in flat_scope_kwargs:
+                # For node-level functions, provide per-node degree dict
+                graph = flat_scope_kwargs["graph"]
+                value = dict(graph.degree())
+                self._graph_context[arg] = value
+            elif arg == "in_degree" and "graph" in flat_scope_kwargs:
+                graph = flat_scope_kwargs["graph"]
+                value = dict(graph.in_degree()) if graph.is_directed() else dict(graph.degree())
+                self._graph_context[arg] = value
+            elif arg == "out_degree" and "graph" in flat_scope_kwargs:
+                graph = flat_scope_kwargs["graph"]
+                value = dict(graph.out_degree()) if graph.is_directed() else dict(graph.degree())
+                self._graph_context[arg] = value
             # NEW: Cross-level operation results
             elif arg in self._operation_results:
                 value = self._operation_results[arg]
