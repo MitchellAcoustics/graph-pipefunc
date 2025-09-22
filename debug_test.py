@@ -12,9 +12,9 @@ def compute_density(graph):
 
 
 @nodefunc(output_name="raw_centrality")
-def compute_raw_centrality(node_id, attrs, neighbors, density):
+def compute_raw_centrality(weight, neighbors, density):
     """Compute raw centrality using automatic graph context and dependency."""
-    return len(neighbors) * density * attrs.get("weight", 1.0)
+    return len(neighbors) * density * weight
 
 
 def test_simple_dependency():

@@ -189,52 +189,26 @@ def nodefunc(output_name: str, vectorized: bool = False) -> Callable[[Callable[.
                 # Start with empty context for this node
                 node_context = {}
 
-                # BACKWARD COMPATIBILITY: Detect old vs new API style
-                # Old style: has "node_id" parameter → use (node_id, [attrs], neighbors, ...) style
-                # New style: no "node_id" parameter → use direct attribute names (wtp_value, is_failed, ...)
-                using_old_style = "node_id" in func_sig.parameters
-
-                # CORE ENHANCEMENT: Extract parameters based on API style
+                # PARAMETER RESOLUTION: Extract parameters from node attributes or context
                 for param_name in func_sig.parameters:
                     value = None
 
-                    if using_old_style:
-                        # OLD API STYLE: (node_id, attrs, neighbors, density, ...)
-                        if param_name == "node_id":
-                            value = node_id
-                        elif param_name == "attrs":
-                            value = attrs
-                        elif param_name in graph_context:
-                            # Graph context (neighbors, degree, etc.)
-                            context_dict = graph_context[param_name]
-                            value = context_dict.get(node_id, [] if param_name == "neighbors" else 0)
-                        elif param_name in kwargs:
-                            # Cross-level dependencies
-                            kwarg_value = kwargs[param_name]
-                            if isinstance(kwarg_value, dict) and node_id in kwarg_value:
-                                value = kwarg_value[node_id]
-                            elif isinstance(kwarg_value, list) and len(kwarg_value) == len(nodes):
-                                value = kwarg_value[node_index]
-                            elif not isinstance(kwarg_value, (dict, list)):
-                                value = kwarg_value
-                    else:
-                        # NEW API STYLE: (wtp_value, is_failed, density, neighbors, ...)
-                        # 1. Try node attributes first (the main enhancement!)
-                        if param_name in attrs:
-                            value = attrs[param_name]
-                        # 2. Try graph context (neighbors, degree, etc.)
-                        elif param_name in graph_context:
-                            context_dict = graph_context[param_name]
-                            value = context_dict.get(node_id, [] if param_name == "neighbors" else 0)
-                        # 3. Try cross-level dependencies from kwargs
-                        elif param_name in kwargs:
-                            kwarg_value = kwargs[param_name]
-                            if isinstance(kwarg_value, dict) and node_id in kwarg_value:
-                                value = kwarg_value[node_id]
-                            elif isinstance(kwarg_value, list) and len(kwarg_value) == len(nodes):
-                                value = kwarg_value[node_index]
-                            elif not isinstance(kwarg_value, (dict, list)):
-                                value = kwarg_value
+                    # 1. Try node attributes first (primary source for nodefunc)
+                    if param_name in attrs:
+                        value = attrs[param_name]
+                    # 2. Try graph context (neighbors, degree, etc.)
+                    elif param_name in graph_context:
+                        context_dict = graph_context[param_name]
+                        value = context_dict.get(node_id, [] if param_name == "neighbors" else 0)
+                    # 3. Try cross-level dependencies from kwargs
+                    elif param_name in kwargs:
+                        kwarg_value = kwargs[param_name]
+                        if isinstance(kwarg_value, dict) and node_id in kwarg_value:
+                            value = kwarg_value[node_id]
+                        elif isinstance(kwarg_value, list) and len(kwarg_value) == len(nodes):
+                            value = kwarg_value[node_index]
+                        elif not isinstance(kwarg_value, (dict, list)):
+                            value = kwarg_value
 
                     # Store resolved parameter value
                     if value is not None or param_name in func_sig.parameters:
@@ -284,23 +258,13 @@ def nodefunc(output_name: str, vectorized: bool = False) -> Callable[[Callable[.
                     )
         else:
             # NON-VECTORIZED API: Handle individual node processing
-            # Detect if using old API style by checking for "node_id" parameter
-            using_old_api_style = "node_id" in user_sig.parameters
-
-            # For signature generation, we need to distinguish:
-            # 1. Old API style: Keep all parameters including neighbors, degree, etc.
-            # 2. New API style: Only keep cross-level dependencies, not node attributes
-
-            if using_old_api_style:
-                # OLD API: Keep all parameters except synthetic ones
-                internal_params = {"node_id", "attrs"}  # Only synthetic params are internal
-            else:
-                # NEW API: Graph context handled internally, only cross-level deps need signature
-                internal_params = {
-                    "node_id", "attrs",  # Synthetic parameters
-                    "neighbors", "degree", "in_degree", "out_degree",  # Graph context
-                    # Note: node attributes will be detected dynamically from node data
-                }
+            # For signature generation, only exclude synthetic parameters
+            # Graph context (neighbors, degree, etc.) and cross-level deps need to be passed
+            internal_params = {
+                "node_id", "attrs",  # Only synthetic parameters are truly internal
+                # Note: neighbors, degree, etc. need to be in signature so pipefunc passes them
+                # Note: node attributes will be detected dynamically from node data
+            }
 
             for param_name, param in user_sig.parameters.items():
                 if param_name not in internal_params:

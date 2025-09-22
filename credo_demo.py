@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 # from asyncio import graph  # Not needed
-from graph_pipefunc import GraphPipeline, graphfunc, nodefunc, edgefunc
+from graph_pipefunc import GraphPipeline, graphfunc, nodefunc
 import networkx as nx
 from loguru import logger
 
@@ -162,6 +162,7 @@ def compute_externality(
     failed_graph: nx.DiGraph,
 ) -> float:
     """Compute externality cost for a node based on its attributes."""
+    # Note: failed_graph parameter is used for dependency detection but not in computation
     return failure_probability * ((1 if is_failed else 0) * wtp_value)
 
 
@@ -170,6 +171,7 @@ def compute_reliability_cost(
     is_failed: bool, wtp_value: float, failed_graph: nx.DiGraph
 ) -> float:
     """Compute reliability cost for a node based on its attributes."""
+    # Note: failed_graph parameter is used for dependency detection but not in computation
     if not is_failed:
         return 0.0
     return wtp_value * 0.5  # Example fixed cost for failed nodes
